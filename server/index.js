@@ -5,13 +5,45 @@ import cors from "cors";
 import { MongoClient, ObjectId } from "mongodb";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
+import Stripe from "stripe";
+
+const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+if (!stripeSecretKey) {
+  console.warn("Warning: STRIPE_SECRET_KEY is not set in environment variables.");
+}
+const stripe = stripeSecretKey ? new Stripe(stripeSecretKey) : null;
+
 const port = process.env.PORT || 8800;
 const app = express();
 
-app.use(cors({
-  origin: process.env.CLIENT_URL,
+const clientBaseUrl = (process.env.CLIENT_URL || "http://localhost:3000")
+  .trim()
+  .replace(/\/+$/, "");
+
+const allowedOrigins = Array.from(
+  new Set(
+    [
+      "http://localhost:3000",
+      "https://learnhub-social-events.vercel.app",
+      clientBaseUrl,
+    ].filter(Boolean)
+  )
+);
+
+const corsOptions = {
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error("Not allowed by CORS"));
+  },
   credentials: true,
-}));
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+};
+
+app.use(cors(corsOptions));
+app.options("/{*path}", cors(corsOptions));
 app.use(express.json());
 
 const client = new MongoClient(process.env.MONGODB_URI);
@@ -31,7 +63,7 @@ async function connectToMongoDB() {
 
 // Verify logged-in user
 const JWKS = createRemoteJWKSet(
-  new URL(`${process.env.CLIENT_URL}/api/auth/jwks`)
+  new URL(`${clientBaseUrl}/api/auth/jwks`)
 );
 
 const verifyUser = async (req, res, next) => {
@@ -48,6 +80,7 @@ const verifyUser = async (req, res, next) => {
     req.user = payload;
     next();
   } catch (error) {
+    console.error("JWT verification failed:", error.message);
     return res.status(401).send({ message: "Invalid token!" });
   }
 };
@@ -154,6 +187,7 @@ app.post("/api/events", verifyUser, async (req, res) => {
 });
 
 // 5. Join an event
+
 app.post("/api/events/:id/join", verifyUser, async (req, res) => {
   try {
     const email = getUserEmail(req);
@@ -176,6 +210,19 @@ app.post("/api/events/:id/join", verifyUser, async (req, res) => {
       return res.status(404).send({ message: "Upcoming event not found" });
     }
 
+    // Check Premium Membership
+    const premiumUser = await db.collection("premiumUsers").findOne({
+      email,
+      isPremium: true,
+    });
+
+    if (!premiumUser) {
+      return res.status(403).send({
+        message: "Premium membership required to join events",
+      });
+    }
+
+    // Check Already Joined
     const alreadyJoined = await db.collection("joinedEvents").findOne({
       eventId: event._id,
       userEmail: email,
@@ -200,6 +247,9 @@ app.post("/api/events/:id/join", verifyUser, async (req, res) => {
     res.status(500).send({ message: "Failed to join event" });
   }
 });
+
+
+
 
 // 6. Get user's joined events
 app.get("/api/joined-events", verifyUser, async (req, res) => {
@@ -324,6 +374,174 @@ app.delete("/api/events/:id", verifyUser, async (req, res) => {
     res.send({ message: "Event deleted successfully" });
   } catch (error) {
     res.status(500).send({ message: "Failed to delete event" });
+  }
+});
+// 10. Get logged-in user's premium membership status
+app.get("/api/premium-status", verifyUser, async (req, res) => {
+  try {
+    const email = getUserEmail(req);
+
+    if (!email) {
+      return res.status(403).send({ message: "User email not found in token" });
+    }
+
+    const premiumUser = await db.collection("premiumUsers").findOne({
+      email,
+      isPremium: true,
+    });
+
+    res.send({
+      isPremium: Boolean(premiumUser),
+      paymentStatus: premiumUser?.paymentStatus || null,
+      premiumSince: premiumUser?.premiumSince || null,
+    });
+  } catch (error) {
+    console.error("Failed to fetch premium status:", error);
+    res.status(500).send({ message: "Failed to fetch premium status" });
+  }
+});
+
+// 11. Create Stripe Checkout Session
+app.post("/api/create-checkout-session", verifyUser, async (req, res) => {
+  try {
+    if (!stripe) {
+      console.error("Stripe checkout failed: STRIPE_SECRET_KEY is missing.");
+      return res.status(500).send({ message: "Payment service is not configured" });
+    }
+
+    const email = getUserEmail(req);
+
+    if (!email) {
+      return res.status(403).send({ message: "User email not found" });
+    }
+
+    const existingPremium = await db.collection("premiumUsers").findOne({
+      email,
+      isPremium: true,
+    });
+
+    if (existingPremium) {
+      return res.status(409).send({
+        message: "You are already a LearnHub Premium member",
+      });
+    }
+
+    const requestOrigin = req.headers.origin?.trim().replace(/\/+$/, "");
+    const redirectBaseUrl = allowedOrigins.includes(requestOrigin)
+      ? requestOrigin
+      : clientBaseUrl;
+
+    const session = await stripe.checkout.sessions.create({
+      allowed_payment_method_types: ["card"],
+      mode: "payment",
+      customer_email: email,
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            product_data: {
+              name: "LearnHub Premium Membership",
+            },
+            unit_amount: 100, // $1.00 test price
+          },
+          quantity: 1,
+        },
+      ],
+      metadata: { userEmail: email },
+      success_url: `${redirectBaseUrl}/dashboard/payment-success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${redirectBaseUrl}/dashboard/payment-cancel`,
+    });
+
+    res.send({ url: session.url, sessionId: session.id });
+  } catch (error) {
+    console.error("Create checkout session error:", error);
+    const status =
+      error?.statusCode >= 400 && error?.statusCode < 500 ? error.statusCode : 500;
+    res.status(status).send({
+      message: error?.type?.startsWith("Stripe")
+        ? "Could not create Stripe checkout session. Please try again."
+        : "Payment session creation failed",
+    });
+  }
+});
+
+// 12. Verify Stripe Payment
+app.post("/api/verify-payment", verifyUser, async (req, res) => {
+  try {
+    if (!stripe) {
+      console.error("Stripe verify failed: STRIPE_SECRET_KEY is missing.");
+      return res.status(500).send({ message: "Payment service is not configured" });
+    }
+
+    const email = getUserEmail(req);
+    const { sessionId } = req.body || {};
+
+    if (!email) {
+      return res.status(403).send({ message: "User email not found in token" });
+    }
+
+    if (!sessionId || typeof sessionId !== "string") {
+      return res.status(400).send({ message: "Session ID required" });
+    }
+
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+
+    const sessionEmail = session.metadata?.userEmail || session.customer_email;
+
+    if (
+      session.payment_status !== "paid" ||
+      session.status !== "complete" ||
+      sessionEmail !== email
+    ) {
+      return res.status(400).send({ message: "Payment verification failed" });
+    }
+
+    const existingPremium = await db.collection("premiumUsers").findOne({
+      email,
+    });
+
+    if (
+      existingPremium?.isPremium &&
+      existingPremium?.stripeSessionId === session.id
+    ) {
+      return res.send({
+        success: true,
+        alreadyVerified: true,
+        isPremium: true,
+        premiumSince: existingPremium.premiumSince,
+        message: "Premium membership is already active!",
+      });
+    }
+
+    const premiumSince = existingPremium?.premiumSince || new Date();
+
+    await db.collection("premiumUsers").updateOne(
+      { email },
+      {
+        $set: {
+          email,
+          isPremium: true,
+          paymentStatus: session.payment_status,
+          stripeSessionId: session.id,
+          premiumSince,
+          updatedAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+
+    res.send({
+      success: true,
+      isPremium: true,
+      premiumSince,
+      message: "Premium membership activated!",
+    });
+  } catch (error) {
+    console.error("Verify payment error:", error);
+    if (error?.type === "StripeInvalidRequestError") {
+      return res.status(400).send({ message: "Invalid payment session" });
+    }
+    res.status(500).send({ message: "Payment verification failed" });
   }
 });
 
