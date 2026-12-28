@@ -202,8 +202,7 @@ export async function verifyCheckoutSession(sessionId, user, expectedOrderId = n
   if (session.payment_status !== "paid" || session.status !== "complete") {
     const isFinal =
       session.status === "expired" ||
-      session.status === "complete" ||
-      session.payment_status === "unpaid";
+      (session.status === "complete" && session.payment_status === "unpaid");
 
     if (isFinal) {
       await col(COLLECTIONS.PAYMENTS).updateOne(
@@ -224,6 +223,7 @@ export async function verifyCheckoutSession(sessionId, user, expectedOrderId = n
         success: false,
         status: session.status,
         paymentStatus: "failed",
+        retryable: true,
         message:
           session.status === "expired"
             ? "Checkout session expired. You can retry payment."
@@ -236,7 +236,7 @@ export async function verifyCheckoutSession(sessionId, user, expectedOrderId = n
       status: session.status,
       paymentStatus: "unpaid",
       retryable: true,
-      message: "Payment is still processing. You can check again shortly.",
+      message: "Payment is still pending confirmation. You can retry verification or start a new checkout.",
     };
   }
 
