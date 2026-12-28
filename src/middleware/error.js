@@ -1,3 +1,4 @@
+
 import { sendError } from "../utils/response.js";
 
 export class AppError extends Error {
@@ -15,6 +16,22 @@ export const asyncHandler = (fn) => (req, res, next) =>
 export function errorHandler(err, req, res, _next) {
   if (res.headersSent) return;
 
+  // Detailed logging for debugging checkout and payment errors
+  console.error("[SERVER ERROR]", {
+    method: req.method,
+    path: req.originalUrl,
+    name: err.name,
+    message: err.message,
+    code: err.code,
+    type: err.type,
+    status: err.status,
+    statusCode: err.statusCode,
+    keyPattern: err.keyPattern,
+    keyValue: err.keyValue,
+    details: err.details,
+    stack: err.stack,
+  });
+
   let status = err.status || err.statusCode || 500;
   let message = err.message || "Internal server error";
   let code = err.code || null;
@@ -22,18 +39,33 @@ export function errorHandler(err, req, res, _next) {
 
   if (err.name === "ZodError") {
     status = 400;
-    message = err.issues?.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ") || "Validation failed";
+    message =
+      err.issues?.map(
+        (i) => `${i.path.join(".") || "input"}: ${i.message}`
+      ).join("; ") || "Validation failed";
+
     code = "VALIDATION_ERROR";
     details = err.issues;
   } else if (err.code === 11000) {
     status = 409;
     message = "A record with these details already exists";
     code = "DUPLICATE_KEY";
+    details = {
+      keyPattern: err.keyPattern || null,
+      keyValue: err.keyValue || null,
+    };
   } else if (err.type && String(err.type).startsWith("Stripe")) {
-    status = err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 502;
+    status =
+      err.statusCode >= 400 && err.statusCode < 500
+        ? err.statusCode
+        : 502;
+
     message = "Payment gateway error. Please try again.";
     code = err.type;
-  } else if (err.name === "MongoNetworkError" || err.name === "MongoServerSelectionError") {
+  } else if (
+    err.name === "MongoNetworkError" ||
+    err.name === "MongoServerSelectionError"
+  ) {
     status = 503;
     message = "Database temporarily unavailable";
   } else if (err.message === "Not allowed by CORS") {
@@ -42,8 +74,13 @@ export function errorHandler(err, req, res, _next) {
   }
 
   if (status >= 500) {
-    console.error("[ERROR]", req.method, req.originalUrl, err);
-    if (code !== "STRIPE_NOT_CONFIGURED") message = status === 503 ? message : "Internal server error";
+    console.error("[INTERNAL SERVER ERROR]", err);
+
+    if (code !== "STRIPE_NOT_CONFIGURED") {
+      message = status === 503
+        ? message
+        : "Internal server error";
+    }
   }
 
   return sendError(res, status, message, code, details);
