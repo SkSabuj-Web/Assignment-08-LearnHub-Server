@@ -78,7 +78,7 @@ export async function listApplications(query = {}) {
   return { applications, pagination: paginationMeta(page, pageSize, total) };
 }
 
-export async function reviewApplication(id, { status, adminId }) {
+export async function reviewApplication(id, { status, adminId, reviewNote }) {
   if (!["approved", "rejected"].includes(status)) {
     throw new AppError(400, "Status must be approved or rejected");
   }
@@ -86,7 +86,15 @@ export async function reviewApplication(id, { status, adminId }) {
   const now = new Date();
   const result = await col(COLLECTIONS.SELLER_APPLICATIONS).updateOne(
     { _id, status: "pending" },
-    { $set: { status, reviewedBy: objectId(adminId, "admin id"), reviewedAt: now, updatedAt: now } }
+    {
+      $set: {
+        status,
+        reviewedBy: objectId(adminId, "admin id"),
+        reviewedAt: now,
+        updatedAt: now,
+        ...(reviewNote ? { reviewNote: sanitizeText(reviewNote, 500) } : {}),
+      },
+    }
   );
   if (!result.matchedCount) {
     const exists = await col(COLLECTIONS.SELLER_APPLICATIONS).findOne({ _id });

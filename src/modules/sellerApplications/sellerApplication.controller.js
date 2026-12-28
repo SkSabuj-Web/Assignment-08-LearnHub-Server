@@ -19,6 +19,7 @@ export async function review(req, res) {
     await service.reviewApplication(req.params.id, {
       status: req.body.status,
       adminId: req.currentUser._id,
+      reviewNote: req.body.reviewNote,
     }),
     "Application reviewed"
   );
