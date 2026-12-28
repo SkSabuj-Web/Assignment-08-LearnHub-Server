@@ -51,12 +51,24 @@ function orderLookupPipeline() {
       },
     },
     {
+      $lookup: {
+        from: COLLECTIONS.REVIEWS,
+        localField: "_id",
+        foreignField: "orderId",
+        pipeline: [{ $project: { rating: 1, comment: 1, createdAt: 1 } }],
+        as: "reviewDocs",
+      },
+    },
+    {
       $addFields: {
         listing: { $first: "$listing" },
         buyer: { $first: "$buyer" },
         seller: { $first: "$seller" },
+        review: { $first: "$reviewDocs" },
+        hasReview: { $gt: [{ $size: "$reviewDocs" }, 0] },
       },
     },
+    { $project: { reviewDocs: 0 } },
   ];
 }
 
