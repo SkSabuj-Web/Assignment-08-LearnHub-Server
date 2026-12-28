@@ -144,7 +144,7 @@ export async function getListingForViewer(id, user) {
   const isOwner = user && String(listing.sellerId) === String(user._id);
   const isAdmin = user?.role === "admin";
   const hasOrdered = user
-    ? await col(COLLECTIONS.ORDERS).exists({ listingId: _id, buyerId: user._id })
+    ? Boolean(await col(COLLECTIONS.ORDERS).findOne({ listingId: _id, buyerId: user._id }, { projection: { _id: 1 } }))
     : false;
 
   if (listing.status !== "approved" && !isOwner && !isAdmin && !hasOrdered) {

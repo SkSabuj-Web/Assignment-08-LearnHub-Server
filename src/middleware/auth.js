@@ -35,6 +35,27 @@ export async function authenticate(req, res, next) {
   }
 }
 
+export async function optionalAuthenticate(req, _res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) return next();
+  try {
+    const token = authHeader.slice(7).trim();
+    const { payload } = await jwtVerify(token, JWKS);
+    const id = safeObjectId(payload.sub);
+    const user = id
+      ? await col(COLLECTIONS.USERS).findOne({ _id: id })
+      : await col(COLLECTIONS.USERS).findOne({ email: String(payload.email || "").toLowerCase() });
+    if (user && !user.isBanned) {
+      req.auth = payload;
+      req.user = payload;
+      req.currentUser = user;
+    }
+  } catch {
+    // Public route: ignore invalid optional token
+  }
+  return next();
+}
+
 export function requireRoles(...roles) {
   return (req, res, next) => {
     const role = req.currentUser?.role || "user";
