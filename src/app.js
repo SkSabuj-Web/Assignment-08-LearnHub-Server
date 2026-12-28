@@ -15,6 +15,7 @@ import reviewRoutes from "./modules/reviews/review.routes.js";
 import notificationRoutes from "./modules/notifications/notification.routes.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 import aiAssistantRoutes from "./modules/aiAssistant/aiAssistant.routes.js";
+import contactRoutes from "./modules/contact/contact.routes.js";
 
 export const app = express();
 app.set("trust proxy", 1);
@@ -42,6 +43,7 @@ const routers = [
   notificationRoutes,
   dashboardRoutes,
   aiAssistantRoutes,
+  contactRoutes,
 ];
 routers.forEach((router) => app.use("/api", router));
 

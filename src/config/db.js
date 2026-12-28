@@ -10,6 +10,7 @@ export const COLLECTIONS = {
   REVIEWS: "reviews",
   SELLER_APPLICATIONS: "sellerApplications",
   NOTIFICATIONS: "notifications",
+  CONTACT_MESSAGES: "contactMessages",
 };
 
 export const client = new MongoClient(env.mongodbUri);
@@ -74,5 +75,6 @@ export async function ensureIndexes(database) {
     database.collection(COLLECTIONS.SELLER_APPLICATIONS).createIndex({ userId: 1, createdAt: -1 }),
     database.collection(COLLECTIONS.NOTIFICATIONS).createIndex({ userId: 1, createdAt: -1 }),
     database.collection(COLLECTIONS.NOTIFICATIONS).createIndex({ userId: 1, isRead: 1 }),
+    database.collection(COLLECTIONS.CONTACT_MESSAGES).createIndex({ createdAt: -1 }),
   ]);
 }
