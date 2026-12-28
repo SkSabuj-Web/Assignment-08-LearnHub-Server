@@ -1,12 +1,11 @@
 import { ObjectId } from "mongodb";
 
 export function objectId(value, fieldName = "id") {
-  if (typeof value !== "string" || !ObjectId.isValid(value)) {
-    const error = new Error(`Invalid ${fieldName}`);
-    error.status = 400;
-    throw error;
-  }
-  return new ObjectId(value);
+  if (value instanceof ObjectId) return value;
+  if (typeof value === "string" && ObjectId.isValid(value)) return new ObjectId(value);
+  const error = new Error(`Invalid ${fieldName}`);
+  error.status = 400;
+  throw error;
 }
 
 export function safeObjectId(value) {

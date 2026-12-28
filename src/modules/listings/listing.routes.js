@@ -8,10 +8,11 @@ const router = Router();
 // Public
 router.get("/listings", asyncHandler(controller.browse));
 router.get("/listings/featured", asyncHandler(controller.featured));
-router.get("/listings/:id", asyncHandler(controller.getOne));
 
-// Authenticated seller
+// Authenticated seller (must precede /listings/:id)
 router.get("/listings/mine", authenticate, requireApprovedSeller, asyncHandler(controller.mine));
+
+router.get("/listings/:id", asyncHandler(controller.getOne));
 router.post("/listings", authenticate, requireApprovedSeller, asyncHandler(controller.create));
 router.patch("/listings/:id", authenticate, asyncHandler(controller.update));
 router.delete("/listings/:id", authenticate, asyncHandler(controller.remove));
