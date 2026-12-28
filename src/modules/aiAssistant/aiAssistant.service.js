@@ -138,7 +138,7 @@ USER MESSAGE: ${sanitizeText(message, 600)}
     const response = await ai.models.generateContent({
       model: env.geminiModel,
       contents: prompt,
-      config: { temperature: 0.3, maxOutputTokens: 700 },
+      config: { temperature: 0.3, maxOutputTokens: 700, httpOptions: { timeout: 12000 } },
     });
     const text = String(response.text || "").trim();
     if (!text) throw new Error("Empty Gemini response");
