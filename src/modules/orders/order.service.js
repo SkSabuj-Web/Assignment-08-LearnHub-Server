@@ -159,7 +159,6 @@ export async function createCheckoutOrder(buyer, body, req) {
         condition: listing.condition,
         location: listing.location,
       },
-      stripeSessionId: null,
       createdAt: now,
       updatedAt: now,
     });

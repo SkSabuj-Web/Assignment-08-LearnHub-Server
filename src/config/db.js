@@ -44,6 +44,19 @@ async function safeCreateIndex(collection, keys, options = {}) {
   }
 }
 
+async function ensurePartialUniqueStringIndex(collection, field) {
+  const indexes = await collection.indexes().catch(() => []);
+  const existing = indexes.find((idx) => idx.key && Object.keys(idx.key).length === 1 && idx.key[field] === 1);
+  if (existing && (!existing.partialFilterExpression || existing.sparse)) {
+    await collection.dropIndex(existing.name).catch(() => {});
+  }
+  await safeCreateIndex(
+    collection,
+    { [field]: 1 },
+    { unique: true, partialFilterExpression: { [field]: { $type: "string" } } }
+  );
+}
+
 export async function ensureIndexes(database) {
   await Promise.all([
     safeCreateIndex(database.collection(COLLECTIONS.USERS), { email: 1 }, { unique: true }),
@@ -56,19 +69,10 @@ export async function ensureIndexes(database) {
     database.collection(COLLECTIONS.ORDERS).createIndex({ buyerId: 1, createdAt: -1 }),
     database.collection(COLLECTIONS.ORDERS).createIndex({ sellerId: 1, createdAt: -1 }),
     database.collection(COLLECTIONS.ORDERS).createIndex({ listingId: 1 }),
-    database.collection(COLLECTIONS.ORDERS).createIndex(
-      { stripeSessionId: 1 },
-      { unique: true, sparse: true }
-    ),
+    ensurePartialUniqueStringIndex(database.collection(COLLECTIONS.ORDERS), "stripeSessionId"),
     database.collection(COLLECTIONS.PAYMENTS).createIndex({ orderId: 1, createdAt: -1 }),
-    database.collection(COLLECTIONS.PAYMENTS).createIndex(
-      { stripeSessionId: 1 },
-      { unique: true, sparse: true }
-    ),
-    database.collection(COLLECTIONS.PAYMENTS).createIndex(
-      { transactionId: 1 },
-      { unique: true, sparse: true }
-    ),
+    ensurePartialUniqueStringIndex(database.collection(COLLECTIONS.PAYMENTS), "stripeSessionId"),
+    ensurePartialUniqueStringIndex(database.collection(COLLECTIONS.PAYMENTS), "transactionId"),
     database.collection(COLLECTIONS.REVIEWS).createIndex({ orderId: 1 }, { unique: true }),
     database.collection(COLLECTIONS.REVIEWS).createIndex({ sellerId: 1, createdAt: -1 }),
     database.collection(COLLECTIONS.REVIEWS).createIndex({ listingId: 1 }),

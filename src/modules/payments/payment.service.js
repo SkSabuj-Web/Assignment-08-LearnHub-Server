@@ -23,7 +23,6 @@ export async function createCheckoutForOrder(order, buyer, listing, req) {
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
-    payment_method_types: ["card"],
     payment_intent_data: { capture_method: "automatic" },
     client_reference_id: String(order._id),
     customer_email: buyer.email,
@@ -58,7 +57,6 @@ export async function createCheckoutForOrder(order, buyer, listing, req) {
   await col(COLLECTIONS.PAYMENTS).insertOne({
     orderId: order._id,
     stripeSessionId: session.id,
-    transactionId: null,
     amount,
     currency,
     method: "stripe",
